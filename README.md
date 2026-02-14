@@ -1,336 +1,167 @@
-Bu depo, görselleştirmeye izin vermek için uygun günlük kaydı eklenmiş bir dizi ayrık olay simülasyon modeli örneği içerir.
+This repository contains examples of SimPy discrete-event simulation (DES) models instrumented with structured event logging for animation and analysis.
 
-Artık ilgili animasyon işlevlerine kendiniz erişmek için [vidigi](https://pypi.org/project/vidigi/) paketini yükleyebilirsiniz.
+You can now install the [vidigi](https://pypi.org/project/vidigi/) package directly to access the animation functionality.
 
-Vidigi hakkında daha fazla ayrıntı [deposunda](https://github.com/bergam0t/vidigi) veya [belgelerinde](https://bergam0t.github.io/vidigi/vidigi_docs/) bulunabilir.
+More details are available in the [vidigi repository](https://github.com/bergam0t/vidigi) and [documentation](https://bergam0t.github.io/vidigi/vidigi_docs/).
 
 ---
 
-# Giriş
+# Project Overview
 
-Simpy'deki ayrık olay simülasyonlarının çıktılarının görsel olarak görüntülenmesi, simpy'nin sınırlamalarından biri olarak tanımlanmıştır ve bu durum, ticari modelleme tekliflerine veya JaamSim gibi GUI FOSS alternatiflerine kıyasla FOSS simülasyonunun benimsenmesini potansiyel olarak engellemektedir.
+This project demonstrates how to transform event traces from process-based DES models into clear, interactive visualizations.
 
-> Simul8 veya AnyLogic gibi sağlık araştırmalarında yaygın olarak kullanılan ticari DES yazılım paketleriyle karşılaştırıldığında, yaklaşımımızın bir sınırlaması, model tek bir replikasyon çalıştırırken güncellenen dinamik bir hasta yolu veya kuyruk ağı görüntülemememizdir. Buna Görsel Etkileşimli Simülasyon (VIS) denir ve kullanıcıların bir hasta yolunda süreç sorunlarının ve gecikmelerin nerede meydana geldiğini anlamalarına yardımcı olabilir; ancak tek replikasyonların aykırı değerler olabileceği uyarısıyla birlikte. Tarayıcı tabanlı bir uygulamayla uyumlu potansiyel bir FOSS çözümü, NetworkX gibi bir kuyruk ağını temsil edebilen bir Python paketi kullanabilir ve sonuçları matplotlib aracılığıyla görüntüleyebilir. Bir FOSS modeli için gelişmiş VIS gerekliyse, araştırmacıların web uygulamalarının dışına bakmaları gerekebilir; örneğin, salabim, DES modellerinin özel animasyonu için güçlü bir FOSS çözümü sunar.
-> -  Monks T ve Harper A. Python ve web uygulamalarını kullanarak açık sağlık hizmeti sunumu simülasyon modellerinin kullanılabilirliğini iyileştirme [sürüm 2; hakem değerlendirmesi: 3 onaylandı]. NIHR Open Res 2023, 3:48 (https://doi.org/10.3310/nihropenres.13467.2)
+The core workflow is:
+- run a SimPy model,
+- record a standardized event log at key state transitions,
+- map events to spatial coordinates,
+- render system evolution over time using Plotly animations.
 
+The repository focuses on event-driven system dynamics and structural process modeling, with examples spanning emergency care, elective surgery, and community mental health pathways.
 
-Bu depo, aşağıdaki örnek gibi simpy modellerinden ayrık olay simülasyonlarının görsel olarak çekici, esnek görselleştirmelerinin oluşturulmasına izin veren kod içerir:
+# Mathematical Formulation
 
-Nihai animasyonu oluşturmak için Plotly kullanılır, bu da kullanıcıların plotly grafiğini daha da özelleştirme veya genişletme yeteneğinden yararlanabileceği ve ayrıca Python için Streamlit, Dash veya Shiny gibi web çerçeveleriyle kolayca entegre olabileceği anlamına gelir.
+Let the simulation state at time \(t\) be:
+- \(X(t)\): active entities (patients/clients) and their pathway stage,
+- \(Q_k(t)\): queue content/ordering for stage \(k\),
+- \(R_m(t)\): status of resource unit \(m\) (idle or allocated),
+- \(A(t)\): event history accumulated up to time \(t\).
 
-Kod esnek olacak şekilde tasarlanmıştır ve çıktı olarak verilen günlüklerde gerekli tüm ayrıntıların sağlanması mümkünse ciw veya simmer gibi alternatif simülasyon paketleriyle potansiyel olarak kullanılabilir.
+The model evolves through timestamped events from a finite event set
+\(\mathcal{E}=\{\texttt{arrival}, \texttt{queue}, \texttt{resource\_use}, \texttt{resource\_use\_end}, \texttt{depart}\}\),
+where each event produces a state transition
+\[
+(X, Q, R, A) \rightarrow (X', Q', R', A').
+\]
 
-Konsepti geliştirmek ve göstermek için şimdiye kadar, başlangıçta bu tür bir görselleştirme düşünülerek tasarlanmamış birkaç mevcut simpy modeline görselleştirmeyi dahil etmek için kullanılmıştır:
-- **bir küçük yaralanmalar birimi**, dallanan yollarla yüksek çözünürlüklerde modelin faydasını ve süreç adımlarını net bir şekilde belirlemek için özel bir arka plan ekleme yeteneğini gösterir
+Operationally:
+- arrival events initialize entity state,
+- queue/resource events encode waiting and service dynamics,
+- departure events terminate entity trajectories.
 
-https://github.com/hsma-programme/Teaching_DES_Concepts_Streamlit/assets/29951987/1adc36a0-7bc0-4808-8d71-2d253a855b31
+A complete trajectory is therefore represented as an ordered event sequence, which is sufficient to reconstruct system behavior for both analysis and animation.
 
-- **bir elektif cerrahi yolu** (iyileşme alanlarındaki yatakların kullanılamaması nedeniyle iptal edilen ameliyathane slotlarına odaklanarak), kalış süresinin yanı sıra ek metin ve grafik verileri görüntülenir
+# Modeling Assumptions
 
-https://github.com/Bergam0t/simpy_visualisation/assets/29951987/12e5cf33-7ce3-4f76-b621-62ab49903113
+- Time is event-driven and advanced by SimPy process scheduling.
+- Entity pathways are represented as discrete stages with explicit transitions.
+- Queue and service behavior are inferred from logged events rather than from implicit simulator internals.
+- Individual resource identity matters for visualization of occupancy; therefore, resources are wrapped so each service unit has a persistent ID.
+- At minimum, each entity must have both `arrival` and `depart` records to ensure bounded animation state and correct lifecycle tracking.
+- Distributional assumptions (arrivals, service durations, branching probabilities) are scenario-specific and controlled in each example model.
 
-- **bir toplum ruh sağlığı değerlendirme yolu**, randevu bekleme süresini göstermenin yanı sıra 'acil' hastaları farklı bir simgeyle vurgular ve randevuya katıldıklarında hasta simgelerinin altında sevkten randevuya kadar geçen süreyi gösterir.
+# Computational Approach
 
-https://github.com/Bergam0t/simpy_visualisation/assets/29951987/80467f76-90c2-43db-bf44-41ec8f4d3abd
+## 1) Resource representation
 
-- **kliniklerin havuzlandığı bir toplum ruh sağlığı değerlendirme yolu**, danışanlar için 'ev' kliniğini simge aracılığıyla göstererek 'ev' ve 'diğer' danışanlar arasındaki dengenin araştırılabilmesini sağlar.
+For per-unit tracking, standard pooled resources are replaced by `simpy.Store` containers holding `CustomResource` objects with an `id_attribute`.
 
-https://github.com/Bergam0t/simpy_visualisation/assets/29951987/9f1378f3-1688-4fc1-8603-bd75cfc990fb
-
-- **bir toplum ruh sağlığı değerlendirme ve tedavi yolu**, danışanların bir bekleme listesi, bir rezervasyon listesi arasında hareketini ve arada bir vaka yükünde otururken bir süre boyunca tekrar randevuları için geri dönmelerini gösterir.
-
-https://github.com/Bergam0t/simpy_visualisation/assets/29951987/1cfe48cf-310d-4dc0-bfc2-3c2185e02f0f
-
-# Mevcut bir modelden görselleştirme oluşturma
-
-Görselleştirme koduyla çalışmak için mevcut modellerde iki temel şeyin gerçekleşmesi gerekir:
-1. Tüm simpy kaynaklarının, bir ID özniteliğine sahip özel bir kaynak içeren simpy depolarına (stores) değiştirilmesi gerekir
-2. Günlük kaydının kilit noktalara eklenmesi gerekir: **varış, (kuyruk, kaynak kullanımı başlangıcı, kaynak kullanımı bitişi), ayrılış**
-burada ortadaki adımlar, gerektiği kadar çok kuyruk ve kaynak türü için tekrarlanabilir
-
-## 1. Tüm simpy kaynaklarının, bir ID özniteliğine sahip özel bir kaynak içeren simpy depolarına değiştirilmesi gerekir
-
-Kaynakların kullanımının doğru bir şekilde görselleştirilmesine izin vermek için - varlıkların kullandıkları süre boyunca aynı kaynakla kalmasıyla - bireysel kaynakları tanımlayabilmek ve izleyebilmek esastır.
-
-Varsayılan olarak, bu Simpy kaynaklarıyla mümkün değildir. ID öznitelikleri veya benzerleri yoktur.
-
-Mevcut modellere oldukça zahmetsizce düşen en kolay geçici çözüm, özel bir kaynak sınıfına sahip bir simpy deposu kullanmaktır.
-
-Özel kaynak şu şekilde ayarlanır:
-
-```{python}
+```python
 class CustomResource(simpy.Resource):
     def __init__(self, env, capacity, id_attribute=None):
         super().__init__(env, capacity)
         self.id_attribute = id_attribute
 
-    def request(self, *args, **kwargs):
-        # Bir istek yapıldığında ID özniteliğini işlemek için mantık ekleyin
-        return super().request(*args, **kwargs)
-
-    def release(self, *args, **kwargs):
-        # Bir serbest bırakma yapıldığında ID özniteliğini işlemek için mantık ekleyin
-        return super().release(*args, **kwargs)
-```
-
-Simpy kaynaklarının oluşturulması daha sonra aşağıdaki desenle değiştirilir:
-```{python}
-beds = simpy.Store(environment)
-
+beds = simpy.Store(env)
 for i in range(number_of_beds):
-    beds.put(
-        CustomResource(
-            environment,
-            capacity=1,
-            id_attribute=i+1)
-        )
+    beds.put(CustomResource(env, capacity=1, id_attribute=i + 1))
 ```
 
-Bir kaynağı standart şekilde talep etmek yerine, bunun yerine .get() yöntemini kullanırsınız.
+Resources are acquired with `.get()` and returned with `.put()` so resource IDs remain observable in the event log.
 
-```{python}
-req = beds.get()
-```
-veya
-```{python}
-with beds.get() as req:
-  ...KAYNAĞI KULLANAN KOD BURAYA...
-```
+## 2) Event logging contract
 
-Sonunda, 'with' notasyonunu kullanmış olsanız bile, kaynağı depoya geri koymak önemlidir, böylece bir sonraki talep edene sunulabilir:
-```{python}
-beds.put(req)
-```
-Bu, koşullu talep ile biraz daha karmaşık hale gelir (örneğin, bir kaynak talebinin yapıldığı ancak zamanında yerine getirilemezse talep edenin vazgeçtiği durumlarda). Bu, örnek 3'te gösterilmiştir.
+The animation pipeline expects tabular logs with fields such as:
+`patient`, `pathway`, `event_type`, `event`, `time`, and optionally `resource_id`.
 
-Bunun yararı, günlük kaydı tutarken, kullanımda olan kaynağı kaydetmek için özel kaynağın `.id_attribute` özniteliğini kullanabilmemizdir.
-Bunun, modelinizdeki bireysel kaynak kullanımını izlemek için daha geniş faydaları da olabilir.
-
-## 2. Günlük kaydının kilit noktalara eklenmesi gerekir
-
-Animasyon işlevine aşağıdaki düzene sahip bir olay günlüğü iletilmelidir:
-
-| patient | pathway  | event_type        | event                    | time | resource_id |
-|---------|----------|-------------------|--------------------------|------|-------------|
-| 15      | Primary  | arrival_departure | arrival                  | 1.22 |             |
-| 15      | Primary  | queue             | enter_queue_for_bed      | 1.35 |             |
-| 27      | Revision | arrival_departure | arrival                  | 1.47 |             |
-| 27      | Revision | queue             | enter_queue_for_bed      | 1.58 |             |
-| 12      | Primary  | resource_use_end  | post_surgery_stay_ends   | 1.9  | 4           |
-| 15      | Revision | resource_use      | post_survery_stay_begins | 1.9  | 4           |
-
-Bunu başarmanın kolay bir yolu, süreçteki her önemli noktada bir listeye sözlükler eklemektir.
-Örneğin:
-
-```{python}
-event_log = []
-...
-...
+```python
 event_log.append(
-      {'patient': id,
-      'pathway': 'Revision',
-      'event_type': 'resource_use',
-      'event': 'post_surgery_stay_begins',
-      'time': self.env.now,
-      'resource_id': bed.id_attribute}
-  )
-```
-
-Sözlükler listesi daha sonra şu kullanılarak bir pandas veri çerçevesine dönüştürülebilir:
-```{python}
-pd.DataFrame(event_log)
-```
-ve gerektiğinde animasyon işlevine iletilebilir.
-
-### Olay türleri
-
-Modelde dört olay türü desteklenir: 'arrival_departure', 'resource_use', 'resource_use_end' ve 'queue'.
-
-Asgari olarak, 'arrival_departure' olaylarını ve şunlardan birini kullanmanız gerekecektir:
-- 'resource_use'/'resource_use_end'
-- VEYA 'queue'
-
-Ayrıca aynı model içinde hem 'resource_use' hem de 'queue'yu çok etkili bir şekilde kullanabilirsiniz (bkz. `ex_1_simplest_case`, `ex_2_branching_and_optional_paths` ve `ex_3_theatres_beds`).
-
-#### arrival_departure
-
-Bunun içinde, varlık başına en az iki 'arrival_departure' olayı zorunludur - aşağıda gösterildiği gibi her ikisi de `arrival_departure` olay türüne sahip `arrival` ve `depart`.
-
-```{python}
-event_log.append(
-      {'patient': unique_entity_identifier,
-      'pathway': 'Revision',
-      'event_type': 'arrival_departure',
-      'event': 'arrival',
-      'time': env.now}
-  )
-```
-
-```{python}
-event_log.append(
-      {'patient': unique_entity_identifier,
-      'pathway': 'Revision',
-      'event_type': 'arrival_departure',
-      'event': 'depart',
-      'time': env.now}
-  )
-```
-Bunlar kritiktir çünkü hastaların modelde ilk ve son ne zaman görüneceğini belirlemek için kullanılırlar.
-Tüm hasta türleri için bir ayrılış adımı eklemeyi unutmak, bireysel anlar için olay günlüklerinin boyutu süresiz olarak artmaya devam edeceğinden yavaş model performansına yol açabilir.
-
-### queue (kuyruk)
-
-Kuyruklar modeldeki kilit adımlardır.
-
-`ex_4_community` ve `ex_5_community_follow_up`, bir simpy kaynağının kullanıldığı bir adım olmayan, bunun yerine varlıklar için aşamalar arasında geçecek süreyi belirleyen bir rezervasyon takvimi kullanan model örnekleridir.
-
-Süreçteki her önemli adımı bir 'queue' adımı olarak izleyerek, hastaların hareketi doğru bir şekilde izlenebilir.
-
-Hastalar, kuyruğa eklendikleri noktaya göre sıralanacak ve ilk girişler kuyruğun önünde (sağ alt) görünecektir.
-
-```{python}
-event_log.append(
-            {'patient': unique_entity_identifier,
-             'pathway': 'High intensity',
-             'event_type': 'queue',
-             'event': 'appointment_booked_waiting',
-             'time': self.env.now
-             }
-        )
-```
-
-Yukarıda gösterilen anahtarlar zorunlu olsa da, bir adımın günlüğüne istediğiniz kadar ek anahtar ekleyebilirsiniz. Bu, olay günlüğünü animasyonun yanı sıra başka amaçlar için de esnek bir şekilde kullanmanıza olanak tanır.
-
-### resource_use ve resource_use_end
-
-Kaynak kullanımını dahil etmek daha karmaşıktır ancak kuyruğa göre iki temel faydası vardır:
-- kullanıcılar kaynak kullanımı aşamasından 'geçmeyeceği' için (bu, daha az deneyimli izleyiciler için de kafa karıştırıcı olabilir) bir kaynağın tek bir varlık tarafından kullanımda olduğu süreyi izlemek daha kolay hale gelir
-- mevcut olan toplam kaynak sayısını göstermek mümkün hale gelir, bu da kaynakların farklı aşamalarda ne kadar iyi kullanıldığını anlamayı kolaylaştırır
-
-```{python}
-class CustomResource(simpy.Resource):
-    def __init__(self, env, capacity, id_attribute=None):
-        super().__init__(env, capacity)
-        self.id_attribute = id_attribute
-
-    def request(self, *args, **kwargs):
-        # Bir istek yapıldığında ID özniteliğini işlemek için mantık ekleyin
-        # Örneğin, talep edene bir ID atayabilirsiniz
-        # self.id_attribute = assign_id_logic()
-        return super().request(*args, **kwargs)
-
-    def release(self, *args, **kwargs):
-        # Bir serbest bırakma yapıldığında ID özniteliğini işlemek için mantık ekleyin
-        # Örneğin, ID özniteliğini sıfırlayabilirsiniz
-        # reset_id_logic(self.id_attribute)
-        return super().release(*args, **kwargs)
-
-triage = simpy.Store(self.env)
-
-for i in range(n_triage):
-    triage.put(
-        CustomResource(
-            env,
-            capacity=1,
-            id_attribute = i+1)
-        )
-
-# oturum açma/triyaj isteği
-triage_resource = yield triage.get()
-
-event_log.append(
-    {'patient': unique_entity_identifier,
-     'pathway': 'Trauma',
-     'event_type': 'resource_use',
-     'event': 'triage_begins',
-     'time': env.now,
-     'resource_id': triage_resource.id_attribute
+    {
+        'patient': unique_entity_identifier,
+        'pathway': 'Revision',
+        'event_type': 'resource_use',
+        'event': 'post_surgery_stay_begins',
+        'time': env.now,
+        'resource_id': bed.id_attribute,
     }
 )
-
-yield self.env.timeout(1)
-
-event_log.append(
-            {'patient': unique_entity_identifier,
-             'pathway': 'Trauma',
-             'event_type': 'resource_use_end',
-             'event': 'triage_complete',
-             'time': env.now,
-             'resource_id': triage_resource.id_attribute}
-        )
-
-# Kaynak artık kullanımda değil, bu yüzden depoya geri koyun
-triage.put(triage_resource)
-```
-Olay konumu ayrıntılarınızı sağlarken, sadece kaynak için bir tanımlayıcı eklemeniz gerekir.
-
-NOT: Şu anda bu, kaynaklarınızı yönetmek için bir nesne kullanmanızı gerektirir. Bu gereksinimin çalışmanın gelecekteki bir sürümünde kaldırılması ve daha fazla esneklik sağlanması planlanmaktadır.
-
-```{python}
-{'event': 'TRAUMA_stabilisation_begins',
- 'x': 300, 'y': 500, 'resource':'n_trauma', 'label': "Stabilize<br>Ediliyor" }
 ```
 
-# Animasyonu oluşturma
+Supported `event_type` values are:
+- `arrival_departure`
+- `queue`
+- `resource_use`
+- `resource_use_end`
 
-## Animasyonda olay konumlandırmasını belirleme
-Olay günlüğü oluşturulduktan sonra, her kuyruğun ve kaynağın konumları ayarlanmalıdır.
+At least `arrival_departure` plus one of (`queue`) or (`resource_use` and `resource_use_end`) is required.
 
-Bunu oluşturmanın kolay bir yolu, `pd.DataFrame` işlevine bir sözlük listesi iletmektir.
+## 3) Event-position mapping
 
-Gerekli sütunlar şunlardır:
-`event`: Bu, olay günlüğündeki olay için kullanılan etiketle eşleşmelidir
-`x`: Animasyon için olayın x koordinatı. Bu, bir kuyruğun sağ alt köşesine veya kaynakların orta noktasına karşılık gelecektir.
-`y`: Animasyon için olayın y koordinatı. Bu, bir kuyruğun en alt satırına veya kaynakların merkezi noktasına karşılık gelecektir.
-`label`: Aşama için bir etiket. Etiketleri yerleşik olan bir arka plan resmi kullanmayı seçerseniz bu daha sonraki bir adımda gizlenebilir. Etiketteki satır sonlarının `<br>` HTML etiketi kullanılarak oluşturulabileceğini unutmayın.
-`resource` (İSTEĞE BAĞLI): Yalnızca adım bir resource_use adımıysa gereklidir. Bu, `animate_activity_log()` işlevine iletilen 'senaryo' nesnesine bakar ve o adım için mevcut kaynak sayısını vermesi gereken verilen ada sahip özniteliği çeker.
+Each event label is mapped to plot coordinates and labels via a dataframe.
+For service events, the optional `resource` field links an event to a scenario attribute containing resource capacity.
 
-```{python}
-        event_position_df = pd.DataFrame([
-                # Triyaj
-                {'event': 'triage_wait_begins',
-                 'x':  160, 'y': 400, 'label': "Triyaj<br>Bekleniyor"  },
-                {'event': 'triage_begins',
-                 'x':  160, 'y': 315, 'resource':'n_triage', 'label': "Triyaj Yapılıyor" },
-
-                # Travma yolu
-                {'event': 'TRAUMA_stabilisation_wait_begins',
-                 'x': 300, 'y': 560, 'label': "Stabilizasyon<br>Bekleniyor" },
-                {'event': 'TRAUMA_stabilisation_begins',
-                 'x': 300, 'y': 500, 'resource':'n_trauma', 'label': "Stabilize<br>Ediliyor" },
-
-                {'event': 'TRAUMA_treatment_wait_begins',
-                 'x': 630, 'y': 560, 'label': "Tedavi<br>Bekleniyor" },
-                {'event': 'TRAUMA_treatment_begins',
-                 'x': 630, 'y': 500, 'resource':'n_cubicles', 'label': "Tedavi<br>Ediliyor" },
-
-                 {'event': 'exit',
-                 'x':  670, 'y': 330, 'label': "Çıkış"}
-            ])
+```python
+event_position_df = pd.DataFrame([
+    {'event': 'triage_wait_begins', 'x': 160, 'y': 400, 'label': 'Waiting for<br>Triage'},
+    {'event': 'triage_begins', 'x': 160, 'y': 315, 'resource': 'n_triage', 'label': 'In Triage'},
+    {'event': 'exit', 'x': 670, 'y': 330, 'label': 'Exit'},
+])
 ```
 
-## Animasyonu oluşturma
-Animasyonu oluşturmanın iki ana yolu vardır:
-- tek adımlı `animate_activity_log()` işlevini kullanma (bunun örnekleri için pages/1_Simple_ED_interactive, pages/2_Simple_ED_Forced_Overcrowding veya pages/3_Complex_ED_Interactive sayfalarına bakın)
-- `reshape_for_animations()`, `generate_animation_df()` ve `generate_animation()` işlevlerini ayrı ayrı kullanma, her birinin çıktısını bir sonraki adıma iletme (bunun örnekleri ve bu yaklaşımla sunabileceğiniz ekstra özelleştirme hakkında fikir edinmek için pages/4_HEP_Orthopaedic_Surgery, pages/5_Community_Booking_Model veya pages/6_Community_Booking_Model_Multistep sayfalarına bakın)
+## 4) Animation generation
 
-# Örnek olarak kullanılan modeller
+Two usage patterns are available:
+- one-step: `animate_activity_log()`
+- staged pipeline: `reshape_for_animations()` -> `generate_animation_df()` -> `generate_animation()`
 
-## Acil servis (Tedavi Merkezi) modeli
-Monks.T, Harper.A, Anagnoustou. A, Allen.M, Taylor.S. (2022) Open Science for Computer Simulation
+The staged pipeline is useful when you need custom preprocessing or additional control over the rendered output.
 
-https://github.com/TomMonks/treatment-centre-sim
+# Why This Helps
 
-Acil servis modeli için düzen kodu: https://github.com/hsma-programme/Teaching_DES_Concepts_Streamlit
+Compared with static summary metrics alone, event-trace visualization makes system behavior easier to inspect under varying parameters, including:
+- queue growth and depletion,
+- bottlenecks and idle capacity,
+- branching pathway effects,
+- end-to-end flow through multi-stage structures.
 
-## Hastane verimlilik projesi modeli
-Harper, A., & Monks, T. Hospital Efficiency Project Orthopaedic Planning Model Discrete-Event Simulation [Computer software]. https://doi.org/10.5281/zenodo.7951080
+# Creating Visualizations from an Existing Model
 
-https://github.com/AliHarp/HEP/tree/main
+To adapt an existing SimPy model, two core changes are required:
+1. use identifiable resource units (for example, via `simpy.Store` + `CustomResource`),
+2. add structured logging at key transitions: `arrival`, queue/service begin/end, and `depart`.
 
-## Zamanlama örneği ile simülasyon modeli
-Monks, T.
+Without complete lifecycle logging (especially missing departures), the per-frame active set can grow indefinitely and degrade runtime performance.
 
-https://github.com/health-data-science-OR/stochastic_systems
+# Example Models Included
 
-https://github.com/health-data-science-OR/stochastic_systems/tree/master/labs/simulation/lab5
+The visualization approach has been applied to several model structures:
+- Minor injuries pathway with branching logic and custom background layout.
+- Elective surgery pathway with operating-theatre and bed constraints.
+- Community mental health assessment model with urgency highlighting.
+- Pooled-clinic community assessment model showing home-vs-other clinic balancing.
+- Community assessment-and-treatment pathway with waiting, booking, and follow-up loops.
+
+Example animation links:
+- https://github.com/hsma-programme/Teaching_DES_Concepts_Streamlit/assets/29951987/1adc36a0-7bc0-4808-8d71-2d253a855b31
+- https://github.com/Bergam0t/simpy_visualisation/assets/29951987/12e5cf33-7ce3-4f76-b621-62ab49903113
+- https://github.com/Bergam0t/simpy_visualisation/assets/29951987/80467f76-90c2-43db-bf44-41ec8f4d3abd
+- https://github.com/Bergam0t/simpy_visualisation/assets/29951987/9f1378f3-1688-4fc1-8603-bd75cfc990fb
+- https://github.com/Bergam0t/simpy_visualisation/assets/29951987/1cfe48cf-310d-4dc0-bfc2-3c2185e02f0f
+
+# Source Models and Related Projects
+
+## Emergency Department (Treatment Centre) model
+Monks T, Harper A, Anagnoustou A, Allen M, Taylor S. (2022), Open Science for Computer Simulation
+
+- https://github.com/TomMonks/treatment-centre-sim
+- Layout code: https://github.com/hsma-programme/Teaching_DES_Concepts_Streamlit
+
+## Hospital Efficiency Project model
+Harper A, Monks T. *Hospital Efficiency Project Orthopaedic Planning Model Discrete-Event Simulation* [Computer software]. https://doi.org/10.5281/zenodo.7951080
+
+- https://github.com/AliHarp/HEP/tree/main
+
+## Simulation model with scheduling example
+Monks T.
+
+- https://github.com/health-data-science-OR/stochastic_systems
+- https://github.com/health-data-science-OR/stochastic_systems/tree/master/labs/simulation/lab5
